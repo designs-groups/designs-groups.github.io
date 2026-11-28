@@ -97,8 +97,8 @@ def group_sort_key(item: dict) -> tuple:
 def collect_search_records(data_root: Path, repository: str, branch: str):
     config = json.loads((data_root / "data" / "table_sources.json").read_text(encoding="utf-8"))
     source_folders = ps.relevant_source_folders(config)
-    # Affine remains in the repository and the Parameter sets builder,
-    # but is explicitly excluded from Search the database.
+    # Affine remains available to its own catalogue pages, but is excluded
+    # from both Search the database and Parameter sets.
     for kind, locations in source_folders.items():
         source_folders[kind] = {p for p in locations if "/Affine groups" not in p}
     sources, _remote_counts = ps.obtain_sources(data_root, repository, branch, source_folders)

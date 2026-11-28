@@ -547,9 +547,11 @@ to `Flag-transitive/Miscellaneous groups/` and
 
 The existing `affine.html` pages and the `Affine groups/` source-folder
 mappings are deliberately retained. They remain accessible by direct URL and
-continue to contribute to data-table builds, Parameter sets and Search. The
-`hidden_catalogue_folders` setting in `data/table_sources.json` affects only
-visible landing-page categories and sidebars, not data ingestion.
+continue to contribute to their own data-table builds. Later releases exclude
+Affine groups from both Search the database (version 111) and Parameter sets
+(version 116). The `hidden_catalogue_folders` setting in
+`data/table_sources.json` affects only visible landing-page categories and
+sidebars, not data ingestion; each index separately controls its eligible sources.
 
 
 ## Projects folders (Flag-transitive and Block-transitive)
@@ -571,3 +573,14 @@ The website archive may contain empty `Projects/` folders with `.gitkeep`;
 these are placeholders, not copies of the private or historical GAP files.
 Do not replace or delete the existing GitHub data folders when deploying a
 website update: merge the website code while retaining the repository data.
+
+
+## Version 116: Exclude Affine group sources from Parameter sets
+
+The `update_parameter_sets.py` source selection excludes both
+`Flag-transitive/Affine groups/` and `Block-transitive/Affine groups/`, including
+explicit source-file overrides. Affine-source group links and design counts do
+not contribute to either Parameter sets page. The non-overlapping count priority
+is Transitive All designs, then Primitive All designs, then the named group-type
+files. All other pages, the Affine source data and the automated build workflow
+remain unchanged. Website update archives exclude the root GAP data folders.

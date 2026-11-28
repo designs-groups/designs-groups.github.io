@@ -1692,6 +1692,18 @@ h2 {
 }
 
 
+/* Parameter sets (FT and BT): keep parameter values and design counts centred
+   at the top of each row; bold only the five parameter values.  The Group
+   column retains its existing left alignment and wrapping. */
+.parameter-set-table tbody tr.parameter-set-row > td:nth-child(-n + 12) {
+  text-align: center !important;
+  vertical-align: top !important;
+}
+
+.parameter-set-table tbody tr.parameter-set-row > td:nth-child(-n + 5) {
+  font-weight: 700;
+}
+
 /* Database search: scoped additions using the existing site palette and table system. */
 .database-search-form {
   padding: 13px 14px;
@@ -1849,6 +1861,12 @@ h2 {
 .search-results-table thead tr:nth-child(3) th {
   font-size: 0.9em;
   line-height: 1.15;
+}
+
+/* Search results (FT and BT): emphasise the five parameter values only.
+   Preserve the existing top alignment of all results cells. */
+.search-results-table tbody tr > td:nth-child(-n + 5):not(.empty-row) {
+  font-weight: 700;
 }
 
 /* Each Search data cell begins at the top of its row so group lists

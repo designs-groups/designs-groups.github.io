@@ -25,11 +25,10 @@ CATEGORY_PREFIXES = {
     "block-transitive": "Block-transitive/",
 }
 
-EXCLUDED_SOURCE_FOLDERS = {"Parameter sets"}
+EXCLUDED_SOURCE_FOLDERS = {"Parameter sets", "Affine groups"}
 DEGREE_SOURCE_ROLES = {
     "Transitive groups": "transitive",
     "Primitive groups": "primitive",
-    "Affine groups": "affine",
 }
 PARAM_RE = re.compile(r"\[\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\]")
 
@@ -445,7 +444,10 @@ def relevant_source_folders(config: dict) -> dict[str, set[str]]:
         if not normalized.endswith(".g"):
             continue
         for kind, prefix in CATEGORY_PREFIXES.items():
-            if normalized.startswith(prefix):
+            if normalized.startswith(prefix) and not any(
+                segment in EXCLUDED_SOURCE_FOLDERS
+                for segment in normalized[len(prefix):].split("/")[:-1]
+            ):
                 result[kind].add(normalized)
     return result
 
@@ -560,8 +562,8 @@ def add_named_group(record: ParameterRecord, group_label: str, url: str, tools) 
 
 
 def add_degree_source_group(record: ParameterRecord, role: str, degree: int, url: str, nr: int | None = None) -> None:
-    """Add an individual Trans(v,nr)/Prim(v,nr) or the original Aff(v) link."""
-    labels = {"affine": "Aff", "primitive": "Prim", "transitive": "Trans"}
+    """Add an individual Trans(v,nr) or Prim(v,nr) link."""
+    labels = {"primitive": "Prim", "transitive": "Trans"}
     label = f"{labels[role]}({degree},{nr})" if nr is not None else f"{labels[role]}({degree})"
     key = "degree:" + role + f":{degree:010d}:{nr if nr is not None else 0:010d}"
     record.groups.setdefault(key, (html.escape(label), url))
@@ -659,7 +661,7 @@ def parse_degree_source(source: SourceText, role: str) -> tuple[
     bool,
     str | None,
 ]:
-    """Parse Transitive/Primitive/Affine files from their All designs table.
+    """Parse Transitive/Primitive files from their All designs table.
 
     Degree-based catalogues may also contain a Non-isomorphic designs table,
     but Parameter-set counts deliberately ignore that table: this website is
@@ -730,42 +732,20 @@ def apply_count_priority(
 
     Display is independent and already contains every matching source.
 
-    Counting priority:
+    Counting priority (Affine groups do not contribute to Parameter sets):
       1. Transitive All designs (suppresses every overlapping source).
-      2. If Transitive is absent, Primitive All designs plus only the
-         point-imprimitive Affine All-design rows.  Affine point-primitive
-         rows overlap Primitive and are not counted twice.
-      3. If Primitive is absent, use all Affine All-design rows.
-      4. Only when none of the degree catalogues contains the parameter, use
-         the existing named group-type counts.
+      2. Otherwise, Primitive All designs.
+      3. If neither degree catalogue contains the parameter, use the
+         existing named group-type counts.
     """
     transitive = unique_degree_contribution(role_contributions.get("transitive", []), kind, param, "transitive", errors)
     primitive = unique_degree_contribution(role_contributions.get("primitive", []), kind, param, "primitive", errors)
-    affine = unique_degree_contribution(role_contributions.get("affine", []), kind, param, "affine", errors)
 
     selected: CountRecord | None = None
     if transitive is not None:
         selected = counts_from_entries(transitive.entries)
     elif primitive is not None:
-        bad_primitive = [entry for entry in primitive.entries if entry.point_primitive is not True]
-        if bad_primitive:
-            errors.append(
-                f"{primitive.source_path}: Primitive All-design rows for parameter {list(param)} "
-                "must all be point-primitive; the overlap rule cannot be applied safely"
-            )
-        selected_entries = list(primitive.entries)
-        if affine is not None:
-            for entry in affine.entries:
-                if entry.point_primitive is False:
-                    selected_entries.append(entry)
-                elif entry.point_primitive is None:
-                    errors.append(
-                        f"{affine.source_path}: Affine All-design row for parameter {list(param)} "
-                        "has no point-primitive value; Primitive/Affine overlap cannot be resolved safely"
-                    )
-        selected = counts_from_entries(selected_entries)
-    elif affine is not None:
-        selected = counts_from_entries(affine.entries)
+        selected = counts_from_entries(primitive.entries)
     else:
         selected = merge_group_type_counts(role_contributions.get("group_type", []))
 
@@ -788,7 +768,7 @@ def collect_records(data_root: Path, repository: str, branch: str, source_folder
             role = parameter_source_role(source.source_path)
             url = raw_url(repository, branch, source.source_path)
 
-            if role in {"transitive", "primitive", "affine"}:
+            if role in {"transitive", "primitive"}:
                 by_param, recognized, error = parse_degree_source(source, role)
                 if error:
                     stats[kind].unresolved.append(error)
@@ -815,18 +795,14 @@ def collect_records(data_root: Path, repository: str, branch: str, source_folder
                 stats[kind].contributing += 1
                 for param, entries in by_param.items():
                     record = records[kind].setdefault(param, ParameterRecord(param=param))
-                    if role in {"transitive", "primitive"}:
-                        # Expand the link into individual group IDs, but do not
-                        # change design counting or its source-priority rules.
-                        for entry in entries:
-                            if entry.catalogue_number is None:
-                                stats[kind].unresolved.append(
-                                    f"{source.source_path}: no nr(G) for parameter {list(param)}"
-                                )
-                                continue
-                            add_degree_source_group(record, role, degree, url, entry.catalogue_number)
-                    else:
-                        add_degree_source_group(record, role, degree, url)
+                    # Expand degree-source links into individual catalogue numbers.
+                    for entry in entries:
+                        if entry.catalogue_number is None:
+                            stats[kind].unresolved.append(
+                                f"{source.source_path}: no nr(G) for parameter {list(param)}"
+                            )
+                            continue
+                        add_degree_source_group(record, role, degree, url, entry.catalogue_number)
                     role_map = contributions[kind].setdefault(param, {})
                     role_map.setdefault(role, []).append(
                         SourceParamContribution(source_path=source.source_path, role=role, entries=entries)

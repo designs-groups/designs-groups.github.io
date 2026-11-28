@@ -258,7 +258,8 @@ def main() -> int:
                 "Complete build driver has the catalogue/Parameter-set/validation steps in the wrong order"
             )
 
-    # Parameter sets must automatically read every configured catalogue folder.
+    # Parameter sets must read every eligible configured catalogue folder;
+    # excluded sources (including Affine) still populate their own catalogue pages.
     parameter_script = root / "scripts" / "update_parameter_sets.py"
     spec = importlib.util.spec_from_file_location("validate_parameter_sets", parameter_script)
     if spec is None or spec.loader is None:
@@ -273,7 +274,8 @@ def main() -> int:
             expected_locations = {
                 folder.rstrip("/") + "/"
                 for folder in config.get("folder_pages", {})
-                if folder.startswith(prefix) and folder[len(prefix):] != "Parameter sets"
+                if folder.startswith(prefix)
+                and folder[len(prefix):] not in parameter_module.EXCLUDED_SOURCE_FOLDERS
             }
             actual_locations = {location for location in source_folders.get(kind, set()) if location.endswith("/")}
             missing_locations = sorted(expected_locations - actual_locations)
@@ -398,9 +400,8 @@ def main() -> int:
                             f"for Parameter-set source {source}"
                         )
 
-    # Degree-based Parameter-set sources must link every recorded catalogue
-    # number, while Affine retains the existing degree-file label.  Never
-    # mistake the row number Nr for nr(G).
+    # Transitive/Primitive Parameter-set sources must link every recorded
+    # catalogue number. Never mistake row number Nr for nr(G).
     if parameter_module is not None:
         for kind, prefix in parameter_module.CATEGORY_PREFIXES.items():
             page_rel = parameter_module.PARAMETER_SET_PAGES[kind]
@@ -422,12 +423,12 @@ def main() -> int:
                     if degree is None:
                         errors.append(f"Degree-based Parameter-set source has invalid filename: {source}")
                         continue
-                    labels = {"transitive": "Trans", "primitive": "Prim", "affine": "Aff"}
+                    labels = {"transitive": "Trans", "primitive": "Prim"}
                     nums = sorted({entry.catalogue_number for entry in entries if entry.catalogue_number is not None})
-                    if role != "affine" and len(nums) == 0:
+                    if len(nums) == 0:
                         errors.append(f"Degree-based source has no nr(G) values: {source}")
                         continue
-                    expected_labels = [f"{labels[role]}({degree},{nr})" for nr in nums] if role != "affine" else [f"Aff({degree})"]
+                    expected_labels = [f"{labels[role]}({degree},{nr})" for nr in nums]
                     encoded_source = urllib.parse.quote(source, safe="/")
                     branch = config.get("branch", "main")
                     view = f"https://raw.githubusercontent.com/{config.get('repository', 'designs-groups/designs-groups.github.io')}/{branch}/{encoded_source}"
@@ -608,7 +609,7 @@ def main() -> int:
         for item in (
             "Number of designs",
             "associated group-type, Transitive,",
-            "Primitive, and Affine folders.",
+            "and Primitive folders.",
             "Point-<br>primitive",
             "Point-<br>imprimitive",
             "Block-<br>primitive",
@@ -640,6 +641,8 @@ def main() -> int:
             errors.append(f"{rel} still contains the empty Parameter sets message")
         if re.search(r">(?:transitive|primitive|affine)_\d+</a>", text, re.I):
             errors.append(f"{rel} still contains an obsolete degree-source label")
+        if re.search(r"/Affine(?:%20| )groups/", text, flags=re.I) or re.search(r"(?<![A-Za-z])Aff\(\d+", text):
+            errors.append(f"{rel} must not include Affine-source groups in Parameter sets")
         if 'class="parameter-set-row"' in text and "raw.githubusercontent.com" not in text:
             errors.append(f"{rel} Parameter-set group links are not raw GAP-file links")
 
