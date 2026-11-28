@@ -656,35 +656,77 @@ def parse_group_type_source(source: SourceText) -> tuple[
     return counts, groups, True
 
 
+# Table availability, rather than the presence of a particular parameter
+# or a nonempty table, determines the selected data source.
+DEGREE_GROUP_TABLE_PRIORITY = ("reduced designs", "all designs", "non-isomorphic designs")
+DEGREE_COUNT_TABLE_PRIORITY = ("non-isomorphic designs", "reduced designs", "all designs")
+
+
+def available_degree_summary_tables(text: str) -> set[str]:
+    """Find the degree-file Summary tables, including tables with zero rows."""
+    names: set[str] = set()
+    for raw in text.splitlines():
+        line = comment_content(raw).strip()
+        match = re.fullmatch(
+            r"(Non-isomorphic designs|All designs|Reduced designs(?: \(within each group\))?)\s*:",
+            line, re.I,
+        )
+        if match:
+            names.add(match.group(1).casefold().split(" (")[0])
+    return names
+
+
 def parse_degree_source(source: SourceText, role: str) -> tuple[
+    dict[tuple[int, int, int, int, int], list[DesignEntry]],
     dict[tuple[int, int, int, int, int], list[DesignEntry]],
     bool,
     str | None,
 ]:
-    """Parse Transitive/Primitive files from their All designs table.
+    """Select group and design-count summaries independently, per degree file.
 
-    Degree-based catalogues may also contain a Non-isomorphic designs table,
-    but Parameter-set counts deliberately ignore that table: this website is
-    counting designs by group/action.  If a degree file has designs but no
-    parseable All designs table, the build fails instead of silently falling
-    back to non-isomorphic counts.
+    Group identifiers/parameter sets: Reduced > All > Non-isomorphic.
+    Design counts: Non-isomorphic > Reduced > All.
+    Selection is by *table availability*, not by whether a queried parameter
+    occurs in a table.  A genuinely empty table must not trigger fallback.
     """
     text = source.text
-    all_entries = summary_table_entries(text, "all designs")
-    if all_entries:
-        return entries_by_parameter(all_entries), True, None
-
-    noniso_entries = summary_table_entries(text, "non-isomorphic designs")
-    candidates = sorted(set(explicit_parameter_candidates(text)))
+    available = available_degree_summary_tables(text)
+    group_table = next((name for name in DEGREE_GROUP_TABLE_PRIORITY if name in available), None)
+    count_table = next((name for name in DEGREE_COUNT_TABLE_PRIORITY if name in available), None)
     summary_counts = parse_count_summary_table(text)
-    if has_no_designs_remark(text) or (summary_counts is not None and summary_counts.total == 0):
-        return {}, True, None
-    if noniso_entries or candidates or all_valid_parameters(text):
-        return {}, False, (
-            f"{source.source_path}: {role.title()} source contains designs/parameters "
-            "but no parseable 'All designs' summary table"
+    no_designs = has_no_designs_remark(text) or (summary_counts is not None and summary_counts.total == 0)
+
+    if group_table is None or count_table is None:
+        if no_designs:
+            return {}, {}, True, None
+        if explicit_parameter_candidates(text) or all_valid_parameters(text):
+            return {}, {}, False, (
+                f"{source.source_path}: {role.title()} source contains designs/parameters "
+                "but no degree summary table"
+            )
+        return {}, {}, False, None
+
+    group_entries = summary_table_entries(text, group_table)
+    count_entries = summary_table_entries(text, count_table)
+    group_by_param = entries_by_parameter(group_entries)
+    count_by_param = entries_by_parameter(count_entries)
+
+    # The two selected tables should represent the same parameter sets, even
+    # though their numbers of design rows and their G labels may differ.
+    # Never silently lose a parameter or assign a count to a different row.
+    if group_by_param.keys() != count_by_param.keys():
+        return {}, {}, False, (
+            f"{source.source_path}: parameter sets in '{group_table}' (groups) "
+            f"and '{count_table}' (counts) differ"
         )
-    return {}, False, None
+    if not group_entries and not no_designs:
+        if explicit_parameter_candidates(text) or all_valid_parameters(text) or (summary_counts is not None and summary_counts.total > 0):
+            return {}, {}, False, (
+                f"{source.source_path}: selected '{group_table}' / '{count_table}' "
+                "tables have no parseable entries despite recorded designs"
+            )
+
+    return group_by_param, count_by_param, True, None
 
 
 def merge_group_type_counts(contributions: list[SourceParamContribution]) -> CountRecord:
@@ -732,11 +774,13 @@ def apply_count_priority(
 
     Display is independent and already contains every matching source.
 
-    Counting priority (Affine groups do not contribute to Parameter sets):
-      1. Transitive All designs (suppresses every overlapping source).
-      2. Otherwise, Primitive All designs.
-      3. If neither degree catalogue contains the parameter, use the
-         existing named group-type counts.
+    Counting source priority (Affine groups do not contribute):
+      1. Transitive degree file (suppresses overlapping sources).
+      2. Otherwise, Primitive degree file.
+      3. Otherwise, the existing named group-type counts.
+
+    Within each degree file, counts were selected using Non-isomorphic >
+    Reduced > All designs, independently of the group-display source.
     """
     transitive = unique_degree_contribution(role_contributions.get("transitive", []), kind, param, "transitive", errors)
     primitive = unique_degree_contribution(role_contributions.get("primitive", []), kind, param, "primitive", errors)
@@ -769,7 +813,7 @@ def collect_records(data_root: Path, repository: str, branch: str, source_folder
             url = raw_url(repository, branch, source.source_path)
 
             if role in {"transitive", "primitive"}:
-                by_param, recognized, error = parse_degree_source(source, role)
+                by_param, count_by_param, recognized, error = parse_degree_source(source, role)
                 if error:
                     stats[kind].unresolved.append(error)
                     continue
@@ -805,7 +849,7 @@ def collect_records(data_root: Path, repository: str, branch: str, source_folder
                         add_degree_source_group(record, role, degree, url, entry.catalogue_number)
                     role_map = contributions[kind].setdefault(param, {})
                     role_map.setdefault(role, []).append(
-                        SourceParamContribution(source_path=source.source_path, role=role, entries=entries)
+                        SourceParamContribution(source_path=source.source_path, role=role, entries=count_by_param[param])
                     )
                 continue
 

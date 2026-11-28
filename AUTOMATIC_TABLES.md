@@ -584,3 +584,24 @@ not contribute to either Parameter sets page. The non-overlapping count priority
 is Transitive All designs, then Primitive All designs, then the named group-type
 files. All other pages, the Affine source data and the automated build workflow
 remain unchanged. Website update archives exclude the root GAP data folders.
+
+## Version 117: Degree-based Parameter sets table selection
+
+For Transitive and Primitive group files, Parameter sets now independently
+selects the data tables by their availability:
+
+- Parameter sets and group identifiers: **Reduced designs**, then **All
+  designs**, then **Non-isomorphic designs**.
+- Number of designs: **Non-isomorphic designs**, then **Reduced designs**,
+  then **All designs**.
+
+The choice is made once per source file, not separately for each parameter set.
+An existing empty summary table is not treated as missing. The selected
+summaries must cover the same parameter sets; otherwise the build reports a
+data-consistency error rather than assigning counts incorrectly.
+
+The existing non-overlapping source-count priority (Transitive, then
+Primitive, then named group categories) remains unchanged, as does the
+treatment of named group-category files. Search the database, the Parameter
+sets page layout and remarks, and the automatic build workflow are unchanged.
+Update ZIPs continue to exclude the root GAP data folders.
