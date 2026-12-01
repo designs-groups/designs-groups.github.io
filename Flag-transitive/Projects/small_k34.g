@@ -2,7 +2,7 @@
 # Flag-transitive 2-designs 
 # Project:        designs with k=3,4    
 #####################################################################################################
-# Remarks:      All designs
+# Remarks:      all designs
 #               lD is the list of the designs
 # References:  
 
